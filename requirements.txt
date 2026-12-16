@@ -1,0 +1,7 @@
+numpy
+opencv-python-headless
+Pillow
+flask
+waitress
+qrcode
+faster-whisper

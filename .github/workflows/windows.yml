@@ -1,0 +1,62 @@
+name: Windows kurulum dosyası
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Python paketleri
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: FFmpeg (vid.stab dahil tam sürüm)
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-full.7z" -OutFile ffmpeg.7z
+          7z x ffmpeg.7z -offmpeg_x | Out-Null
+          $bin = Get-ChildItem -Recurse -Path ffmpeg_x -Filter ffmpeg.exe | Select-Object -First 1
+          New-Item -ItemType Directory -Force -Path vendor | Out-Null
+          Copy-Item $bin.FullName vendor/
+          Copy-Item (Join-Path $bin.DirectoryName "ffprobe.exe") vendor/
+          vendor/ffmpeg.exe -hide_banner -filters | Select-String vidstab
+
+      - name: PyInstaller
+        run: pyinstaller packaging/shortstudio.spec --noconfirm
+
+      - name: Hızlı deneme (sunucu açılıyor mu)
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "dist/SaklazShortStudio/SaklazShortStudio.exe" -ArgumentList "--no-browser","--port","8799" -PassThru
+          Start-Sleep -Seconds 15
+          $r = Invoke-RestMethod http://127.0.0.1:8799/api/info
+          $r | ConvertTo-Json
+          Stop-Process -Id $p.Id -Force
+
+      - name: Kurulum dosyası (Inno Setup)
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" packaging\installer.iss
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SaklazShortStudio-Kurulum
+          path: packaging/Output/*.exe
+
+      - name: Sürüm sayfasına ekle
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: packaging/Output/*.exe

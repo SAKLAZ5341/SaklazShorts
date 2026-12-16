@@ -1,0 +1,15 @@
+"""Saklaz Short Studio'yu başlatır: python run.py"""
+import argparse
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from shortstudio.server import serve  # noqa: E402
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--no-browser", action="store_true")
+    a = ap.parse_args()
+    serve(a.port, open_browser=not a.no_browser)
