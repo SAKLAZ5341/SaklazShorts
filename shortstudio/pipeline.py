@@ -141,7 +141,12 @@ class Job:
             self.render_all(an)
             self.set(1.0, "Hazır", "hazır")
         except Exception as e:  # kullanıcıya anlaşılır hata
-            self.set(message=f"Hata: {e}", status="hata")
+            import subprocess
+            if isinstance(e, subprocess.CalledProcessError) and self.state["progress"] < 0.05:
+                msg = "Hata: video dosyası okunamadı. Dosya bozuk ya da tam yüklenmemiş olabilir."
+            else:
+                msg = f"Hata: {str(e)[:200]}"
+            self.set(message=msg, status="hata")
             raise
 
     def render_all(self, an=None, only=None):

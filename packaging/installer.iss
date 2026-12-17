@@ -1,6 +1,6 @@
 ; Inno Setup betiği: Windows kurulum dosyası
 #define AppName "Saklaz Short Studio"
-#define AppVersion "1.0.0"
+#define AppVersion "1.0.1"
 
 [Setup]
 AppId={{5B8F0E52-6A3C-4C1D-9E47-3A1F5C2B7D90}

@@ -1,7 +1,10 @@
 """Yerel web arayüzü. Bilgisayarda çalışır; aynı Wi-Fi'deki telefon tarayıcıdan açar."""
 import io
+import logging
 import os
 import queue
+import re
+import shutil
 import socket
 import threading
 import time
@@ -14,7 +17,14 @@ from . import pipeline, styles, claude_cli
 
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 app = Flask(__name__, static_folder=None)
-app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 ** 3  # 8 GB
+app.config["MAX_CONTENT_LENGTH"] = None  # video boyutuna sınır yok
+
+LOG_PATH = os.path.join(pipeline.APP_DIR, "log.txt")
+os.makedirs(pipeline.APP_DIR, exist_ok=True)
+logging.basicConfig(
+    level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s",
+    handlers=[logging.FileHandler(LOG_PATH, encoding="utf-8"), logging.StreamHandler()])
+log = logging.getLogger("shortstudio")
 
 _work = queue.Queue()
 
@@ -25,7 +35,7 @@ def _worker():
         try:
             fn()
         except Exception:
-            traceback.print_exc()
+            log.error("İş sırasında hata:\n%s", traceback.format_exc())
         _work.task_done()
 
 
@@ -77,18 +87,46 @@ def qr():
 
 @app.post("/api/upload")
 def upload():
-    f = request.files.get("video")
-    if not f or not f.filename:
-        return jsonify({"error": "Video seçilmedi"}), 400
+    """Video yükleme. Yeni arayüz dosyayı ham gövde olarak gönderir (ayarlar adres
+    satırında); eski arayüz için çok parçalı form da kabul edilir."""
+    raw = not (request.content_type or "").startswith("multipart/")
+    form = request.args if raw else request.form
+    if raw:
+        filename = form.get("name", "video.mp4")
+    else:
+        f = request.files.get("video")
+        if not f or not f.filename:
+            return jsonify({"error": "Video seçilmedi"}), 400
+        filename = f.filename
     job_id = time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:4]
     job = pipeline.Job(job_id)
     os.makedirs(job.dir, exist_ok=True)
-    ext = os.path.splitext(f.filename)[1].lower() or ".mp4"
+    ext = os.path.splitext(filename)[1].lower()
+    if not re.fullmatch(r"\.[a-z0-9]{1,5}", ext or ""):
+        ext = ".mp4"
     name = "kaynak" + ext
-    f.save(os.path.join(job.dir, name))
-    form = request.form
+    dst = os.path.join(job.dir, name)
+    try:
+        if raw:
+            got = 0
+            with open(dst, "wb") as out:
+                while True:
+                    chunk = request.stream.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    out.write(chunk)
+                    got += len(chunk)
+            if got == 0:
+                raise ValueError("Video boş geldi")
+        else:
+            f.save(dst)
+    except Exception as e:
+        log.exception("Yükleme yarıda kaldı")
+        shutil.rmtree(job.dir, ignore_errors=True)
+        return jsonify({"error": f"Video kaydedilemedi: {e}"}), 500
+    log.info("Video alındı: %s (%.1f MB)", filename, os.path.getsize(dst) / 1048576)
     job.state.update({
-        "source_name": name, "original_name": f.filename,
+        "source_name": name, "original_name": filename,
         "options": {
             "mode": form.get("mode", "auto"),
             "count": max(1, min(5, int(form.get("count", 1) or 1))),
@@ -103,6 +141,15 @@ def upload():
     job.save()
     _work.put(lambda: pipeline.Job(job_id).run())
     return jsonify({"id": job_id})
+
+
+@app.errorhandler(Exception)
+def on_error(e):
+    from werkzeug.exceptions import HTTPException
+    if isinstance(e, HTTPException):
+        return e
+    log.error("İstek hatası %s:\n%s", request.path, traceback.format_exc())
+    return jsonify({"error": str(e)}), 500
 
 
 @app.get("/api/jobs")
@@ -157,15 +204,39 @@ def _safe(job_id):
     return job_id
 
 
+def _disable_quickedit():
+    """Windows konsolunda pencereye tıklanınca programın donmasını önler."""
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+        k = ctypes.windll.kernel32
+        h = k.GetStdHandle(-10)
+        mode = ctypes.c_uint32()
+        if k.GetConsoleMode(h, ctypes.byref(mode)):
+            k.SetConsoleMode(h, (mode.value & ~0x0040) | 0x0080)
+    except Exception:
+        pass
+
+
 def serve(port=8765, open_browser=True):
+    _disable_quickedit()
     url = f"http://{lan_ip()}:{port}"
     print("\n  Saklaz Short Studio çalışıyor")
     print(f"  Bu bilgisayarda: http://localhost:{port}")
-    print(f"  Telefondan (aynı Wi-Fi): {url}\n")
+    print(f"  Telefondan (aynı Wi-Fi): {url}")
+    print("  Bu pencereyi kapatma, kapatınca program durur.")
+    print(f"  Kayıt dosyası: {LOG_PATH}\n")
+    log.info("Program başladı, adres %s", url)
     if open_browser:
         threading.Timer(1.2, lambda: __import__("webbrowser").open(f"http://localhost:{port}")).start()
     try:
         from waitress import serve as wserve
-        wserve(app, host="0.0.0.0", port=port, threads=8)
     except ImportError:
+        wserve = None
+    if wserve:
+        # büyük videolar: gövde sınırı 64 GB, yavaş telefon yüklemesi için uzun bekleme
+        wserve(app, host="0.0.0.0", port=port, threads=8,
+               max_request_body_size=64 * 1024 ** 3, channel_timeout=900)
+    else:
         app.run(host="0.0.0.0", port=port, threaded=True)

@@ -111,17 +111,26 @@ fetch('/api/info').then(r=>r.json()).then(d=>{info=d;
 
 $('#go').onclick=()=>{
   if(!file)return;
-  const fd=new FormData();
-  fd.append('video',file);
-  ['count','length','style','title','note','mode'].forEach(k=>fd.append(k,$('#'+k).value));
-  fd.append('claude',$('#claude').checked?'1':'0');
+  const q=new URLSearchParams({name:file.name});
+  ['count','length','style','title','note','mode'].forEach(k=>q.append(k,$('#'+k).value));
+  q.append('claude',$('#claude').checked?'1':'0');
   const x=new XMLHttpRequest();
-  $('#go').disabled=true;$('#upbar').hidden=false;
-  x.upload.onprogress=e=>{if(e.lengthComputable){const p=e.loaded/e.total*100;$('#upbar i').style.width=p+'%';$('#upmsg').textContent='Yükleniyor %'+p.toFixed(0)}};
-  x.onload=()=>{$('#upbar').hidden=true;$('#upmsg').textContent=x.status==200?'Yüklendi, hazırlanıyor.':'Yüklenemedi: '+x.responseText;
-    file=null;inp.value='';drop.classList.remove('has');drop.innerHTML='<b>Video seç</b>ya da buraya sürükle';refresh()};
-  x.onerror=()=>{$('#upmsg').textContent='Bağlantı koptu, tekrar dene.';$('#go').disabled=false};
-  x.open('POST','/api/upload');x.send(fd);
+  $('#go').disabled=true;$('#upbar').hidden=false;$('#upbar i').style.width='0';
+  const mb=(file.size/1048576).toFixed(0);
+  x.upload.onprogress=e=>{if(e.lengthComputable){const p=e.loaded/e.total*100;$('#upbar i').style.width=p+'%';$('#upmsg').textContent='Yükleniyor %'+p.toFixed(0)+' ('+mb+' MB). Bitene kadar bu sayfayı açık tut.'}};
+  const reset=()=>{$('#upbar').hidden=true;file=null;inp.value='';drop.classList.remove('has');drop.innerHTML='<b>Video seç</b>ya da buraya sürükle'};
+  x.onload=()=>{
+    if(x.status==200){reset();$('#upmsg').textContent='Yüklendi, hazırlanıyor.';refresh();return}
+    let m=x.responseText;try{m=JSON.parse(m).error||m}catch(e){}
+    $('#upbar').hidden=true;$('#go').disabled=false;
+    $('#upmsg').textContent='Yüklenemedi ('+x.status+'): '+String(m).slice(0,200);
+  };
+  x.onerror=()=>{$('#upbar').hidden=true;$('#go').disabled=false;
+    $('#upmsg').textContent='Bağlantı koptu. Bilgisayardaki Saklaz Short Studio penceresi açık mı ve telefon aynı Wi-Fi\'de mi? Tekrar dene.'};
+  x.ontimeout=x.onerror;
+  x.open('POST','/api/upload?'+q.toString());
+  x.setRequestHeader('Content-Type','application/octet-stream');
+  x.send(file);
 };
 
 function fmtLabels(c){return (c.plan.labels||[]).map(l=>labelRow(l)).join('')}
