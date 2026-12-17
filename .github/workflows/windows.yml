@@ -27,8 +27,20 @@ jobs:
       - name: FFmpeg (vid.stab dahil tam sürüm)
         shell: pwsh
         run: |
-          Invoke-WebRequest -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-full.7z" -OutFile ffmpeg.7z
-          7z x ffmpeg.7z -offmpeg_x | Out-Null
+          $ok = $false
+          foreach ($i in 1..3) {
+            try {
+              Invoke-WebRequest -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-full.7z" -OutFile ffmpeg.7z -ErrorAction Stop
+              7z x ffmpeg.7z -offmpeg_x -y | Out-Null
+              if ($LASTEXITCODE -eq 0) { $ok = $true; break }
+            } catch { Write-Host "gyan.dev denemesi $i olmadı: $_" }
+            Start-Sleep -Seconds (20 * $i)
+          }
+          if (-not $ok) {
+            Write-Host "Yedek kaynak: BtbN FFmpeg-Builds"
+            Invoke-WebRequest -Uri "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip" -OutFile ffmpeg.zip
+            Expand-Archive ffmpeg.zip -DestinationPath ffmpeg_x -Force
+          }
           $bin = Get-ChildItem -Recurse -Path ffmpeg_x -Filter ffmpeg.exe | Select-Object -First 1
           New-Item -ItemType Directory -Force -Path vendor | Out-Null
           Copy-Item $bin.FullName vendor/
