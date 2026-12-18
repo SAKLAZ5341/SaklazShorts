@@ -19,16 +19,21 @@ def extract_wav(src, dst):
 
 def transcribe(src, model_size="small", language="tr", progress=None):
     """Dönüş: {"language":..., "words":[{"w","s","e","p"}]}"""
+    # Windows'ta iki ayrı OpenMP kütüphanesi yüklenince programı kapatmasın
+    os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
     from faster_whisper import WhisperModel  # ağır içe aktarma, gerektiğinde
 
     os.makedirs(MODEL_DIR, exist_ok=True)
+    # Ekran kartı (CUDA) yolu, eksik NVIDIA dosyaları olan bilgisayarlarda işlemi
+    # aniden kapatabiliyor. İşlemci yolu her bilgisayarda çalışır.
     device, ctype = "cpu", "int8"
-    try:
-        import ctranslate2
-        if ctranslate2.get_cuda_device_count() > 0:
-            device, ctype = "cuda", "float16"
-    except Exception:
-        pass
+    if os.environ.get("SAKLAZ_GPU") == "1":
+        try:
+            import ctranslate2
+            if ctranslate2.get_cuda_device_count() > 0:
+                device, ctype = "cuda", "float16"
+        except Exception:
+            pass
     model = WhisperModel(model_size, device=device, compute_type=ctype, download_root=MODEL_DIR)
     with tempfile.TemporaryDirectory() as td:
         wav = os.path.join(td, "a.wav")

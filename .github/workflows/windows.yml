@@ -2,7 +2,7 @@ name: Windows kurulum dosyası
 
 on:
   push:
-    branches: [main]
+    branches: [main, "deneme/**"]
     tags: ["v*"]
   workflow_dispatch:
 
@@ -50,14 +50,11 @@ jobs:
       - name: PyInstaller
         run: pyinstaller packaging/shortstudio.spec --noconfirm
 
-      - name: Hızlı deneme (sunucu açılıyor mu)
+      - name: Baştan sona deneme (yükleme, kopan yükleme, short hazırlama, indirme, hata)
         shell: pwsh
-        run: |
-          $p = Start-Process -FilePath "dist/SaklazShortStudio/SaklazShortStudio.exe" -ArgumentList "--no-browser","--port","8799" -PassThru
-          Start-Sleep -Seconds 15
-          $r = Invoke-RestMethod http://127.0.0.1:8799/api/info
-          $r | ConvertTo-Json
-          Stop-Process -Id $p.Id -Force
+        env:
+          PYTHONIOENCODING: utf-8
+        run: python packaging/smoke_test.py dist/SaklazShortStudio/SaklazShortStudio.exe vendor/ffmpeg.exe
 
       - name: Kurulum dosyası (Inno Setup)
         shell: pwsh
@@ -74,8 +71,8 @@ jobs:
         if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.1
-          name: Saklaz Short Studio 1.0.1
+          tag_name: v1.0.2
+          name: Saklaz Short Studio 1.0.2
           target_commitish: ${{ github.sha }}
           make_latest: true
           files: packaging/Output/*.exe

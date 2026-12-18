@@ -2,6 +2,7 @@
 en iyi bölümleri seç, başlık ve etiketleri hazırla, kurgula."""
 import json
 import os
+import threading
 import time
 
 from . import analysis, planner, render, claude_cli
@@ -34,14 +35,27 @@ def labels_for(clip, texts):
     return out
 
 
+def _read_json(path, tries=20):
+    """Windows'ta dosya o anda başka bir işlem tarafından değiştiriliyorsa kısa
+    bekleyip tekrar dener."""
+    for i in range(tries):
+        try:
+            with open(path, encoding="utf-8") as f:
+                return json.load(f)
+        except (PermissionError, json.JSONDecodeError):
+            if i == tries - 1:
+                raise
+            time.sleep(0.05)
+
+
 class Job:
     def __init__(self, job_id):
         self.id = job_id
         self.dir = os.path.join(JOBS_DIR, job_id)
         self.state_path = os.path.join(self.dir, "job.json")
+        self._last_save = 0.0
         if os.path.exists(self.state_path):
-            with open(self.state_path, encoding="utf-8") as f:
-                self.state = json.load(f)
+            self.state = _read_json(self.state_path)
         else:
             self.state = {"id": job_id, "status": "bekliyor", "progress": 0, "message": "",
                           "clips": [], "created": time.time()}
@@ -49,19 +63,34 @@ class Job:
     # --------------------------------------------------------------- kayıt
     def save(self):
         os.makedirs(self.dir, exist_ok=True)
-        tmp = self.state_path + ".tmp"
+        tmp = f"{self.state_path}.{os.getpid()}-{threading.get_ident()}.tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(self.state, f, ensure_ascii=False, indent=1)
-        os.replace(tmp, self.state_path)
+        # Windows: arayüz dosyayı okurken yerine yazmak "erişim engellendi" verir,
+        # kısa aralıklarla tekrar dene
+        for i in range(60):
+            try:
+                os.replace(tmp, self.state_path)
+                break
+            except PermissionError:
+                if i == 59:
+                    raise
+                time.sleep(0.05)
+        self._last_save = time.time()
 
     def set(self, progress=None, message=None, status=None):
+        changed = False
         if progress is not None:
             self.state["progress"] = round(float(progress), 3)
-        if message is not None:
+        if message is not None and message != self.state.get("message"):
             self.state["message"] = message
-        if status is not None:
+            changed = True
+        if status is not None and status != self.state.get("status"):
             self.state["status"] = status
-        self.save()
+            changed = True
+        # sadece ilerleme değiştiyse diske en fazla saniyede iki kez yaz
+        if changed or time.time() - self._last_save > 0.5:
+            self.save()
 
     @property
     def source(self):
@@ -70,8 +99,7 @@ class Job:
     def _analysis(self):
         p = os.path.join(self.dir, "analysis.json")
         if os.path.exists(p):
-            with open(p, encoding="utf-8") as f:
-                return json.load(f)
+            return _read_json(p)
         return None
 
     # --------------------------------------------------------------- ana akış
@@ -88,7 +116,7 @@ class Job:
                 self.set(0.15, "Konuşma yazıya dökülüyor")
                 from . import transcribe
                 try:
-                    tr = transcribe.transcribe(self.source, model_size=o.get("model", "small"),
+                    tr = transcribe.transcribe(self.source, model_size=o.get("model") or "small",
                                                progress=lambda p: self.set(0.15 + 0.2 * p))
                     with open(os.path.join(self.dir, "transcript.json"), "w", encoding="utf-8") as f:
                         json.dump(tr, f, ensure_ascii=False)
@@ -147,6 +175,7 @@ class Job:
             else:
                 msg = f"Hata: {str(e)[:200]}"
             self.set(message=msg, status="hata")
+            self.save()
             raise
 
     def render_all(self, an=None, only=None):
@@ -189,7 +218,8 @@ class Job:
             self.render_all(only=k)
             self.set(1.0, "Hazır", "hazır")
         except Exception as e:
-            self.set(message=f"Hata: {e}", status="hata")
+            self.set(message=f"Hata: {str(e)[:200]}", status="hata")
+            self.save()
             raise
 
 
@@ -199,5 +229,8 @@ def list_jobs():
     out = []
     for d in os.listdir(JOBS_DIR):
         if os.path.exists(os.path.join(JOBS_DIR, d, "job.json")):
-            out.append(Job(d).state)
+            try:
+                out.append(Job(d).state)
+            except Exception:  # bozuk ya da o an okunamayan iş listeyi bozmasın
+                continue
     return sorted(out, key=lambda s: s.get("created", 0), reverse=True)

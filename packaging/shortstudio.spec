@@ -9,7 +9,7 @@ datas = [
     (os.path.join(ROOT, "shortstudio", "web"), "shortstudio/web"),
 ]
 binaries = []
-hidden = ["waitress", "qrcode", "qrcode.image.pil"]
+hidden = ["waitress", "qrcode", "qrcode.image.pil", "shortstudio.worker", "shortstudio.system"]
 for pkg in ("faster_whisper", "ctranslate2", "tokenizers", "av", "onnxruntime", "cv2"):
     try:
         d, b, h = collect_all(pkg)

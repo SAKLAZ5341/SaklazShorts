@@ -52,10 +52,17 @@ button:disabled{opacity:.5}
 .chip{font-size:12px;padding:4px 9px;border-radius:20px;background:#2a2d33;color:var(--mut)}
 .chip.on{background:#1f3a2a;color:var(--ok)}
 details summary{cursor:pointer;color:var(--mut);margin-top:12px}
+.warn{display:none;position:sticky;top:0;z-index:5;background:#3a2a12;color:#ffd19a;border:1px solid #6b4a1c;border-radius:12px;padding:10px 12px;margin-bottom:12px;font-size:14px}
+.help{font-size:13px;color:var(--mut)}
+.help ol{margin:6px 0 0;padding-left:18px}
+.help button{width:auto;padding:9px 14px;margin-top:10px}
+footer{color:var(--mut);font-size:12px;text-align:center;margin-top:8px}
+#uyanik{position:fixed;left:-100px;top:-100px;width:2px;height:2px;opacity:.01}
 </style>
 </head>
 <body>
 <main>
+<div class="warn" id="connwarn">Bilgisayardaki programa şu an ulaşılamıyor, tekrar deneniyor. Siyah pencere açık mı, bilgisayar uykuya geçmedi mi, telefon aynı Wi-Fi'de mi?</div>
 <header>
   <div class="logo">S</div>
   <div><h1>Saklaz Short Studio</h1><small>Videonu at, short'ları o çıkarsın</small></div>
@@ -64,7 +71,17 @@ details summary{cursor:pointer;color:var(--mut);margin-top:12px}
 <div class="card qr" id="qrcard">
   <img id="qrimg" alt="QR">
   <div><b>Telefondan aç</b><div class="st">Telefon bu bilgisayarla aynı Wi-Fi'de olmalı. Kamerayla QR kodu okut ya da şu adresi yaz:</div><div id="lanurl" style="font-weight:700;margin-top:6px"></div>
-  <div class="chips" id="chips"></div></div>
+  <div class="st" id="otherurls"></div>
+  <div class="chips" id="chips"></div>
+  <details class="help" id="fwhelp"><summary>Telefon bağlanamıyor mu?</summary>
+    <ol>
+      <li>Telefon bilgisayarla aynı Wi-Fi'ye bağlı olsun (mobil veri kapalı).</li>
+      <li>Telefonda adres açılmıyorsa Windows güvenlik duvarı engelliyor olabilir. Aşağıdaki düğmeye bas, Windows izin sorunca "Evet" de.</li>
+      <li>Yukarıda birden fazla adres varsa diğerini de dene.</li>
+    </ol>
+    <button class="sec" id="fwbtn" hidden>Telefona izin ver (güvenlik duvarı)</button>
+    <div id="fwmsg" style="margin-top:6px"></div>
+  </details></div>
 </div>
 
 <div class="card">
@@ -90,7 +107,9 @@ details summary{cursor:pointer;color:var(--mut);margin-top:12px}
 </div>
 
 <div class="card"><h2>Videolarım</h2><div id="jobs"><div class="st">Henüz video yok.</div></div></div>
+<footer id="ver"></footer>
 </main>
+<video id="uyanik" src="/static/uyanik.mp4" muted playsinline loop preload="auto"></video>
 
 <script>
 const $=s=>document.querySelector(s);
@@ -106,31 +125,115 @@ function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&l
 fetch('/api/info').then(r=>r.json()).then(d=>{info=d;
   $('#style').innerHTML=d.styles.map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join('');
   $('#lanurl').textContent=d.url; $('#qrimg').src='/api/qr.png';
+  const more=(d.urls||[]).slice(1);
+  $('#otherurls').textContent=more.length?'Açılmazsa: '+more.join('  '):'';
+  $('#ver').textContent='Saklaz Short Studio '+(d.version||'');
+  if(d.firewall_fix)$('#fwbtn').hidden=false;
   $('#chips').innerHTML=`<span class="chip ${d.claude?'on':''}">Claude ${d.claude?'bağlı':'yok'}</span><span class="chip ${d.whisper?'on':''}">Altyazı ${d.whisper?'hazır':'yok'}</span>`;
 });
 
-$('#go').onclick=()=>{
-  if(!file)return;
-  const q=new URLSearchParams({name:file.name});
-  ['count','length','style','title','note','mode'].forEach(k=>q.append(k,$('#'+k).value));
-  q.append('claude',$('#claude').checked?'1':'0');
-  const x=new XMLHttpRequest();
-  $('#go').disabled=true;$('#upbar').hidden=false;$('#upbar i').style.width='0';
-  const mb=(file.size/1048576).toFixed(0);
-  x.upload.onprogress=e=>{if(e.lengthComputable){const p=e.loaded/e.total*100;$('#upbar i').style.width=p+'%';$('#upmsg').textContent='Yükleniyor %'+p.toFixed(0)+' ('+mb+' MB). Bitene kadar bu sayfayı açık tut.'}};
-  const reset=()=>{$('#upbar').hidden=true;file=null;inp.value='';drop.classList.remove('has');drop.innerHTML='<b>Video seç</b>ya da buraya sürükle'};
-  x.onload=()=>{
-    if(x.status==200){reset();$('#upmsg').textContent='Yüklendi, hazırlanıyor.';refresh();return}
-    let m=x.responseText;try{m=JSON.parse(m).error||m}catch(e){}
+// ---------------------------------------------------------------- yükleme
+// Video 8 MB'lık parçalarla gönderilir. Bağlantı bir an koparsa (telefon ekranı
+// kapandı, Wi-Fi zayıfladı) kaldığı parçadan kendiliğinden devam eder.
+const CHUNK=8*1024*1024;
+let wakeLock=null;
+async function stayAwake(on){
+  const v=$('#uyanik');
+  try{
+    if(on){
+      if('wakeLock' in navigator){try{wakeLock=await navigator.wakeLock.request('screen')}catch(e){}}
+      v.play().catch(()=>{});
+    }else{
+      if(wakeLock){wakeLock.release().catch(()=>{});wakeLock=null}
+      v.pause();
+    }
+  }catch(e){}
+}
+function req(method,url,body,opt){
+  opt=opt||{};
+  return new Promise((res,rej)=>{
+    const x=new XMLHttpRequest();
+    x.open(method,url);
+    x.timeout=opt.timeout||30000;
+    if(opt.type)x.setRequestHeader('Content-Type',opt.type);
+    if(opt.progress&&x.upload)x.upload.onprogress=opt.progress;
+    x.onload=()=>{let d=null;try{d=JSON.parse(x.responseText)}catch(e){}
+      if(x.status>=200&&x.status<300)res(d||{});else rej({status:x.status,data:d||{error:x.responseText}})};
+    x.onerror=()=>rej({status:0});
+    x.ontimeout=()=>rej({status:0,timeout:true});
+    x.send(body);
+  });
+}
+function sleep(ms){return new Promise(r=>{const t=setTimeout(r,ms);
+  const v=()=>{if(!document.hidden){clearTimeout(t);document.removeEventListener('visibilitychange',v);r()}};
+  document.addEventListener('visibilitychange',v)})}
+function upmsg(t){$('#upmsg').textContent=t}
+function upbar(p){$('#upbar i').style.width=(p*100).toFixed(1)+'%'}
+let uploading=false;
+window.addEventListener('beforeunload',e=>{if(uploading){e.preventDefault();e.returnValue=''}});
+
+async function sendVideo(f){
+  const opts={name:f.name,size:f.size,key:f.name+'|'+f.size+'|'+f.lastModified};
+  ['count','length','style','title','note','mode'].forEach(k=>opts[k]=$('#'+k).value);
+  opts.claude=$('#claude').checked?'1':'0';
+  const mb=(f.size/1048576).toFixed(0);
+  let id=null,off=0,fails=0;
+  const MAXFAIL=40; // kısa kopmalarda yaklaşık 10 dakika boyunca dener
+  async function retryWait(e){
+    fails++;
+    if(fails>MAXFAIL)throw e;
+    upmsg('Bağlantı bir an koptu, yeniden bağlanıyor ('+fails+'). Sayfayı kapatma.');
+    await sleep(Math.min(1500*fails,15000));
+  }
+  while(id===null){
+    try{const r=await req('POST','/api/upload/start',JSON.stringify(opts),{type:'application/json'});id=r.id;off=r.received||0}
+    catch(e){if(e.status>=400&&e.status<500)throw e;await retryWait(e)}
+  }
+  if(off>0)upmsg('Yarım kalan yükleme bulundu, kaldığı yerden devam ediyor.');
+  while(off<f.size){
+    const end=Math.min(off+CHUNK,f.size), base=off;
+    try{
+      const r=await req('PUT','/api/upload/'+id+'?offset='+off,f.slice(off,end),{type:'application/octet-stream',timeout:180000,
+        progress:e=>{if(e.lengthComputable){const p=(base+e.loaded)/f.size;upbar(p);upmsg('Yükleniyor %'+(p*100).toFixed(0)+' ('+mb+' MB). Bitene kadar bu sayfayı açık tut, ekranı kapatma.')}}});
+      off=r.received;fails=0;upbar(off/f.size);
+    }catch(e){
+      if(e.status==409&&e.data&&e.data.received!=null){off=e.data.received;continue}
+      if(e.status==507||(e.status>=400&&e.status<500&&e.status!=408&&e.status!=409))throw e;
+      await retryWait(e);
+      try{const s=await req('GET','/api/upload/'+id);off=s.received}catch(_){}
+    }
+  }
+  upmsg('Yükleme bitti, sıraya alınıyor.');
+  for(;;){
+    try{await req('POST','/api/upload/'+id+'/finish','');return id}
+    catch(e){
+      if(e.status==409&&e.data&&e.data.received!=null&&e.data.received<f.size)throw {status:409,data:{error:'Yükleme eksik kaldı, tekrar başlat'}};
+      if(e.status>=400&&e.status<500)throw e;
+      await retryWait(e);
+    }
+  }
+}
+
+$('#go').onclick=async()=>{
+  if(!file||uploading)return;
+  const f=file;
+  uploading=true;$('#go').disabled=true;$('#upbar').hidden=false;upbar(0);upmsg('Bağlanıyor...');
+  stayAwake(true);
+  try{
+    await sendVideo(f);
+    file=null;inp.value='';drop.classList.remove('has');drop.innerHTML='<b>Video seç</b>ya da buraya sürükle';
+    $('#upbar').hidden=true;upmsg('Yüklendi, short\'lar hazırlanıyor. Aşağıdan takip edebilirsin.');
+    refresh();
+  }catch(e){
     $('#upbar').hidden=true;$('#go').disabled=false;
-    $('#upmsg').textContent='Yüklenemedi ('+x.status+'): '+String(m).slice(0,200);
-  };
-  x.onerror=()=>{$('#upbar').hidden=true;$('#go').disabled=false;
-    $('#upmsg').textContent='Bağlantı koptu. Bilgisayardaki Saklaz Short Studio penceresi açık mı ve telefon aynı Wi-Fi\'de mi? Tekrar dene.'};
-  x.ontimeout=x.onerror;
-  x.open('POST','/api/upload?'+q.toString());
-  x.setRequestHeader('Content-Type','application/octet-stream');
-  x.send(file);
+    if(e&&e.status)upmsg('Yüklenemedi ('+e.status+'): '+String((e.data&&e.data.error)||'').slice(0,200));
+    else upmsg('Bilgisayardaki programa ulaşılamadı. Siyah pencere açık mı, bilgisayar uykuda değil mi, telefon aynı Wi-Fi\'de mi? Aynı videoyu tekrar seçip basarsan kaldığı yerden devam eder.');
+  }finally{uploading=false;stayAwake(false)}
+};
+
+$('#fwbtn').onclick=()=>{
+  $('#fwmsg').textContent='Windows izin penceresi açılıyor...';
+  fetch('/api/firewall',{method:'POST'}).then(r=>r.json()).then(d=>$('#fwmsg').textContent=d.message||'').catch(()=>$('#fwmsg').textContent='Olmadı, tekrar dene.');
 };
 
 function fmtLabels(c){return (c.plan.labels||[]).map(l=>labelRow(l)).join('')}
@@ -143,6 +246,7 @@ function render(list){
   if([...editing].length && document.activeElement && el.contains(document.activeElement))return;
   el.innerHTML=list.map(j=>{
     const busy=['çalışıyor','sırada','bekliyor'].includes(j.status);
+    const up=j.status=='yükleniyor';
     const cls=j.status=='hazır'?'ok':j.status=='hata'?'bad':'';
     const clips=(j.clips||[]).filter(c=>c.file).map((c,k)=>`
       <div class="clip">
@@ -159,8 +263,10 @@ function render(list){
         </div>
       </div>`).join('');
     return `<div class="job"><div class="top"><div class="name">${esc(j.original_name||j.id)}</div>
-      ${!busy?`<button class="x" style="width:auto;padding:4px 10px" onclick="del('${j.id}')">Sil</button>`:''}</div>
+      <div style="display:flex;gap:6px">${j.can_retry?`<button class="x" style="width:auto;padding:4px 10px" onclick="retry('${j.id}')">Tekrar dene</button>`:''}
+      ${!busy?`<button class="x" style="width:auto;padding:4px 10px" onclick="del('${j.id}')">Sil</button>`:''}</div></div>
       <div class="st ${cls}">${esc(j.message||j.status)}</div>
+      ${j.warning?`<div class="st">${esc(j.warning)}</div>`:''}
       ${busy?`<div class="bar"><i style="width:${(j.progress||0)*100}%"></i></div>`:''}
       <div class="clips">${clips}</div></div>`;
   }).join('');
@@ -174,10 +280,20 @@ function save(id,k,btn){
   editing.delete(id+k);
   fetch(`/api/job/${id}/clip/${k}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).then(refresh);
 }
+function retry(id){fetch(`/api/job/${id}/retry`,{method:'POST'}).then(refresh)}
 function del(id){if(confirm('Bu video ve short\'ları silinsin mi?'))fetch(`/api/job/${id}/delete`,{method:'POST'}).then(refresh)}
-let last='';
-function refresh(){fetch('/api/jobs').then(r=>r.json()).then(l=>{const s=JSON.stringify(l);if(s!==last){last=s;render(l)}})}
+let last='',miss=0,polling=false;
+function refresh(){
+  if(polling)return;polling=true;
+  const ac=new AbortController();const t=setTimeout(()=>ac.abort(),10000);
+  fetch('/api/jobs',{signal:ac.signal,cache:'no-store'}).then(r=>{if(!r.ok)throw r;return r.json()}).then(l=>{
+    miss=0;$('#connwarn').style.display='none';
+    const s=JSON.stringify(l);if(s!==last){last=s;render(l)}
+  }).catch(()=>{miss++;if(miss>=3)$('#connwarn').style.display='block'})
+  .finally(()=>{clearTimeout(t);polling=false});
+}
 refresh();setInterval(refresh,2000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
 </script>
 </body>
 </html>

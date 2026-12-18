@@ -13,7 +13,7 @@ Bilgisayarında çalışır, telefondan aynı Wi-Fi üzerinden kullanılır. İn
 ## Kurulum (Windows)
 1. `SaklazShortStudio-Kurulum.exe` dosyasını aç ve kur.
 2. Masaüstündeki **Saklaz Short Studio** kısayoluna tıkla. Siyah bir pencere açılır, tarayıcı da kendiliğinden açılır.
-3. Windows "ağ erişimine izin ver" diye sorarsa **Özel ağlar** için izin ver. Telefonun bağlanabilmesi için bu gerekli.
+3. Kurulumda "Windows güvenlik duvarına izin ekle" seçili kalsın, Windows izin sorunca "Evet" de. Telefonun bağlanabilmesi için bu gerekli (sadece aynı ev ağından gelen bağlantılara izin verir). Sonradan da bilgisayardaki sayfada **Telefon bağlanamıyor mu?** kısmından eklenebilir.
 4. Program açıkken siyah pencereyi kapatma; kapatınca program durur.
 
 ## Telefondan kullanım
@@ -21,6 +21,7 @@ Bilgisayarında çalışır, telefondan aynı Wi-Fi üzerinden kullanılır. İn
 2. Bilgisayardaki sayfada görünen QR kodu telefon kamerasıyla okut.
 3. Açılan sayfada tarayıcı menüsünden **Ana ekrana ekle** dersen uygulama gibi simge olur.
 4. Videoyu seç, ayarları yap, **Short'ları çıkar**. Bitince izle, beğenmediğin başlığı düzelt, **İndir**.
+5. Video parça parça yüklenir. Bağlantı bir an koparsa kendiliğinden devam eder; sayfa kapanırsa aynı videoyu tekrar seçip basınca kaldığı yerden sürer.
 
 ## Claude ile daha akıllı seçim (isteğe bağlı, ek ücret yok)
 Bilgisayarında Claude Code kurulu ve hesabına giriş yapılmışsa program bunu kendisi bulur.
@@ -30,7 +31,13 @@ Kurulu değilse program kendi yöntemiyle çalışmaya devam eder.
 
 ## Altyazı
 Konuşmalı videolarda altyazı için ilk kullanımda konuşma tanıma modeli (yaklaşık 500 MB) bir kez indirilir,
-sonra internetsiz çalışır. Ekran kartı (NVIDIA) varsa otomatik olarak daha hızlı çalışır.
+sonra internetsiz çalışır. Her bilgisayarda sorunsuz çalışması için işlemciyle çalışır.
+
+## Sorun olursa
+- Hata yazısını ve kayıt dosyasını gönder: `%USERPROFILE%\.saklaz-short\log.txt`
+- Hazırlarken çıkan hatalar her videonun klasöründe de durur: `%USERPROFILE%\.saklaz-short\jobs\<video>\islem-log.txt`
+- Hazırlama işi ayrı çalışır; bir video hata verse de program açık kalır, **Tekrar dene** ile yeniden başlatılır.
+- İş sürerken bilgisayar uykuya geçmez.
 
 ## Kaynaktan çalıştırma (geliştirici)
 ```

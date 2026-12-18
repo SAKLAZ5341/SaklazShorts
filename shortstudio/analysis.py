@@ -7,7 +7,7 @@ import subprocess
 import cv2
 import numpy as np
 
-from .ffmpeg import ffmpeg_bin, ffprobe_json
+from .ffmpeg import ffmpeg_bin, ffprobe_json, NO_WINDOW
 
 SAMPLE_FPS = 4.0
 SAMPLE_W = 320
@@ -41,7 +41,7 @@ def _iter_small_frames(path, w, h, fps=SAMPLE_FPS, width=SAMPLE_W):
     sh = int(round(h * width / w / 2)) * 2
     cmd = [ffmpeg_bin(), "-v", "error", "-i", path, "-vf",
            f"fps={fps},scale={width}:{sh}", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE)
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, creationflags=NO_WINDOW)
     n = width * sh * 3
     try:
         while True:
@@ -60,7 +60,7 @@ def audio_rms(path, rate=SAMPLE_FPS):
     cmd = [ffmpeg_bin(), "-v", "error", "-i", path, "-vn", "-ac", "1", "-ar", str(sr),
            "-f", "s16le", "-"]
     try:
-        raw = subprocess.run(cmd, stdout=subprocess.PIPE, check=True).stdout
+        raw = subprocess.run(cmd, stdout=subprocess.PIPE, check=True, creationflags=NO_WINDOW).stdout
     except subprocess.CalledProcessError:
         return np.zeros(0)
     x = np.frombuffer(raw, np.int16).astype(np.float32) / 32768.0
