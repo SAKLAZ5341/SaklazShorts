@@ -6,7 +6,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 if __name__ == "__main__":
-    if len(sys.argv) > 1 and sys.argv[1] in ("--run-job", "--edit-job"):
+    if len(sys.argv) > 1 and sys.argv[1] in ("--run-job", "--edit-job", "--self-check"):
         from shortstudio import worker
         sys.exit(worker.main(sys.argv[1:]))
     from shortstudio.server import serve

@@ -77,9 +77,15 @@ _face = None
 
 
 def _face_cascade():
+    """Yüz bulucu. Bulunamazsa (farklı OpenCV sürümü, eksik dosya) yüz takibi olmadan
+    devam edilir; iş durmaz."""
     global _face
     if _face is None:
-        _face = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
+        try:
+            c = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
+            _face = c if not c.empty() else False
+        except Exception:
+            _face = False
     return _face
 
 
@@ -111,7 +117,8 @@ def analyze(path, progress=None):
                 ys, xs = np.indices(m.shape)
                 mcx = float((m * xs).sum() / s / m.shape[1])
                 mcy = float((m * ys).sum() / s / m.shape[0])
-        faces = _face_cascade().detectMultiScale(g, 1.15, 5, minSize=(int(g.shape[1] * 0.07),) * 2)
+        fc = _face_cascade()
+        faces = fc.detectMultiScale(g, 1.15, 5, minSize=(int(g.shape[1] * 0.07),) * 2) if fc else ()
         face = None
         if len(faces):
             x, y, fw, fh = max(faces, key=lambda f: f[2] * f[3])

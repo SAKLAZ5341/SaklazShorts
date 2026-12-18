@@ -14,8 +14,31 @@ import time
 import traceback
 
 
+def self_check():
+    """Kurulumun parçaları yerinde mi (derleme sırasında denetlenir)."""
+    import cv2
+    import numpy
+    from . import analysis, ffmpeg
+    ok = True
+    print("opencv", cv2.__version__, "numpy", numpy.__version__)
+    face = analysis._face_cascade()
+    print("yüz bulucu:", "var" if face else "YOK")
+    ok &= bool(face)
+    print("ffmpeg:", ffmpeg.ffmpeg_bin())
+    try:
+        import faster_whisper  # noqa: F401
+        import ctranslate2
+        print("ctranslate2", ctranslate2.__version__)
+    except Exception as e:
+        print("konuşma tanıma YOK:", e)
+        ok = False
+    return 0 if ok else 1
+
+
 def main(argv):
     os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
+    if argv and argv[0] == "--self-check":
+        return self_check()
     from . import pipeline
 
     if len(argv) < 2:

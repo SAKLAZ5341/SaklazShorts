@@ -1,7 +1,10 @@
-numpy
-opencv-python-headless
-Pillow
-flask
-waitress
-qrcode
-faster-whisper
+# Sürümler sabit: yeni bir sürüm çıkınca kurulum dosyası bozulmasın.
+# (OpenCV 5 yüz bulma aracını ana pakettan çıkardı, program 4.x ile çalışır.)
+numpy>=1.26,<2.5
+opencv-python-headless>=4.9,<5
+Pillow>=10,<14
+flask>=3.0,<4
+waitress>=3.0,<4
+qrcode>=7.4,<9
+faster-whisper==1.2.1
+ctranslate2>=4.4,<5

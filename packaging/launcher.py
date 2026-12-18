@@ -15,7 +15,7 @@ if getattr(sys, "frozen", False):
 
 if __name__ == "__main__":
     # Ana program short hazırlama işini aynı .exe'yi ayrı işlem olarak açıp yaptırır
-    if len(sys.argv) > 1 and sys.argv[1] in ("--run-job", "--edit-job"):
+    if len(sys.argv) > 1 and sys.argv[1] in ("--run-job", "--edit-job", "--self-check"):
         from shortstudio import worker
         sys.exit(worker.main(sys.argv[1:]))
 
